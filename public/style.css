@@ -236,3 +236,35 @@ body.hl .sheet .cc.hit { box-shadow: 0 0 0 2px var(--ink-strong); }
   .top { position: static; }
 }
 .sheet input::-webkit-calendar-picker-indicator { display: none !important; }
+
+/* generador automático */
+.sheet td.c.gen { outline: 2px dashed #1a73e8; outline-offset: -3px; }
+.genbar { border: 1px solid #a8c7fa; background: #f3f7fe; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+.gtitle { font-weight: 600; color: #174ea6; margin-bottom: 6px; }
+.gtitle small { font-weight: 400; color: var(--muted); }
+.gok { color: #137333; font-weight: 500; margin: 4px 0 8px; }
+.gwarn { color: #8a4b00; font-size: 13px; margin: 4px 0 8px; }
+.gwarn ul { margin: 4px 0 0; padding-left: 18px; }
+.gstats { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; margin-bottom: 10px; }
+.gst { display: inline-flex; align-items: center; gap: 5px; }
+.gbtns { display: flex; gap: 8px; flex-wrap: wrap; }
+#genDlg { width: min(520px, 94vw); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+dialog select { display: block; width: 100%; margin-top: 4px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; }
+label.chk { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; }
+label.chk input { width: auto; margin-top: 3px; display: inline; }
+label.chk small { display: block; color: var(--muted); }
+.rules { font-size: 13px; margin: 6px 0; }
+.rules summary { cursor: pointer; color: var(--blue); font-weight: 500; }
+.rules ul { padding-left: 18px; margin: 6px 0; }
+#peopleDlg { width: min(560px, 94vw); }
+#peopleList .pr, .prh { grid-template-columns: 64px 1fr 96px 54px 34px; }
+.prh { display: grid; gap: 6px; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+#peopleList select { padding: 6px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: #fff; min-width: 0; }
+#peopleList input.noches { width: 20px; height: 20px; justify-self: center; align-self: center; }
+@media (max-width: 720px) {
+  #btnGen { width: 40px; padding: 0; justify-content: center; }
+  #btnGen span { display: none; }
+  .grid2 { grid-template-columns: 1fr; }
+  #peopleList .pr, .prh { grid-template-columns: 54px 1fr 84px 40px 30px; }
+}

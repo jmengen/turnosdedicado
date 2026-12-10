@@ -8,6 +8,10 @@ Planilla de turnos por mes, igual al Excel.
   original (Mañana / Intermedio / Tarde / Noche / GC / Licencias / Obs.). Los fines de semana tienen
   las celdas combinadas igual que en el Excel. Se guarda con el botón 💾 o `Ctrl+S`, y quienes estén mirando
   ven el cambio solos (se refresca cada minuto).
+- **Generar turnos** (en modo edición): completa Mañana, Tarde y Noche de un rango de fechas respetando las reglas
+  (1 por turno el fin de semana y feriados, 1 o 2 entre semana; cada uno en su grupo; noches rotativas en bloques
+  de 5 o 6 con 2 días libres antes y después; máx. 5 días seguidos; descansos de 2 a 5 días; +1 día extra por persona).
+  Muestra una propuesta para aplicar, pedir otra opción o descartar. El grupo de cada persona se elige en *Personal*.
 - **Resumen**: cuenta los días trabajados por cada persona (por mes y total del año) y el desglose por turno,
   fines de semana, feriados y licencias.
 

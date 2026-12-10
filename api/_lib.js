@@ -184,6 +184,8 @@ export function cleanData(body) {
   const people = (Array.isArray(body.people) ? body.people : []).slice(0, 60).map((p) => ({
     code: cell(p.code).slice(0, 6),
     name: String(p.name ?? '').slice(0, 60),
+    ...(p.grupo === 'm' || p.grupo === 't' ? { grupo: p.grupo } : {}),
+    ...(p.noches === false ? { noches: false } : {}),
   })).filter((p) => p.code);
   const days = {};
   const src = body.days && typeof body.days === 'object' ? body.days : {};

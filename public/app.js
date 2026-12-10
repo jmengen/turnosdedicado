@@ -186,6 +186,7 @@ async function save(force) {
     if (r.status === 401) { localStorage.removeItem(tokenKey); toast(j.error || 'Sesión vencida', true); openLogin(); return false; }
     if (!r.ok) { toast(j.error || 'No se pudo guardar', true); return false; }
     S.version = j.version;
+    if (S.gen) { S.gen = null; renderMain(); }
     S.savedCanon = canon(S.data);
     S.meta = { updatedAt: j.updatedAt, updatedBy: 'vos' };
     toast('Guardado ✔  Ya se ve actualizado para todos');
@@ -212,7 +213,7 @@ function render() {
   document.body.classList.toggle('editing', S.editing);
   $('views').hidden = S.editing;
   $('btnEdit').hidden = S.editing;
-  $('btnSave').hidden = $('btnDone').hidden = $('btnPeople').hidden = !S.editing;
+  $('btnSave').hidden = $('btnDone').hidden = $('btnPeople').hidden = $('btnGen').hidden = !S.editing;
   $('views').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === S.view));
   $('codes').innerHTML = S.data.people.map((p) => `<option value="${esc(p.code)}">${esc(p.name)}</option>`).join('');
   $('label').textContent = labelText();
@@ -346,7 +347,7 @@ function renderSheet(main) {
   if (isCompact()) return renderCompact(main);
   const y = S.cursor.getFullYear(), m = S.cursor.getMonth(), today = new Date();
   const ed = S.editing;
-  let h = `<div class="sheetwrap${ed ? ' ed' : ''}"><div class="help"${ed ? '' : ' hidden'}>Escribí las iniciales en cada casilla (<b>Enter</b>, <b>Tab</b> o <b>flechas</b> para moverte). Podés <b>pegar</b> bloques copiados del Excel.
+  let h = `<div class="sheetwrap${ed ? ' ed' : ''}">${ed ? genBanner() : ''}<div class="help"${ed && !S.gen ? '' : ' hidden'}>Escribí las iniciales en cada casilla (<b>Enter</b>, <b>Tab</b> o <b>flechas</b> para moverte). Podés <b>pegar</b> bloques copiados del Excel.
     Tocá el <b>día</b> para marcarlo feriado. Guardá con 💾<span class="wide-only"> o <b>Ctrl+S</b></span>.</div>
     <h2 class="mtitle">${MONTH_NAMES[m].toUpperCase()} ${y}${ed ? '' : compactSwitch(false)}</h2><div class="scroll"><table class="sheet${ed ? ' editable' : ''}">`;
   // encabezado igual al Excel
@@ -367,7 +368,8 @@ function renderSheet(main) {
       if (merged && !col.first) return;
       const span = merged ? col.g.n : 1;
       const v = getVal(day, col);
-      const tcl = ['c', col.first ? 'g' : '', col.g.text ? 'nota' : '', v && !col.g.text ? 'has' : ''].filter(Boolean).join(' ');
+      const isGen = S.gen && S.gen.cells.has(`${k}|${col.g.key}|${col.i}`);
+      const tcl = ['c', col.first ? 'g' : '', col.g.text ? 'nota' : '', v && !col.g.text ? 'has' : '', isGen ? 'gen' : ''].filter(Boolean).join(' ');
       h += `<td class="${tcl}"${span > 1 ? ` colspan="${span}"` : ''} data-v="${esc(v)}"${v && !col.g.text ? ` style="${pStyle(v)}"` : ''}>`;
       if (!ed) { h += `<span>${esc(v)}</span></td>`; return; }
       h += `<input data-r="${dn}" data-c="${ci}" data-span="${span}" value="${esc(v)}"${col.g.text ? ' maxlength="200"' : ' maxlength="12" list="codes"'} autocomplete="off" spellcheck="false" aria-label="${k} ${col.g.label}"></td>`;
@@ -512,15 +514,100 @@ $('loginForm').addEventListener('submit', async (e) => {
   } catch { $('lErr').textContent = 'Sin conexión'; }
 });
 
+
+// ---------- Generador automático ----------
+const fmtD = (d) => `${d.getDate()} ${SHORT_M[d.getMonth()].toLowerCase()}`;
+$('btnGen').onclick = () => {
+  const y = S.cursor.getFullYear(), m = S.cursor.getMonth();
+  $('gFrom').value = keyOf(new Date(y, m, 1));
+  $('gTo').value = keyOf(new Date(y, m, daysIn(y, m)));
+  $('gErr').textContent = '';
+  $('genDlg').showModal();
+};
+$('gCancel').onclick = () => $('genDlg').close();
+$('genForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const from = fromKey($('gFrom').value), to = fromKey($('gTo').value);
+  if (!$('gFrom').value || !$('gTo').value || to < from) { $('gErr').textContent = 'Revisá las fechas.'; return; }
+  if (from < MIN || to > MAX) { $('gErr').textContent = 'Sólo entre el 1 dic 2026 y el 31 dic 2027.'; return; }
+  if ((to - from) / 864e5 > 62) { $('gErr').textContent = 'Generá hasta 2 meses por vez.'; return; }
+  $('genDlg').close();
+  if (S.gen) restoreGen();
+  runGen({ from, to, nightLen: +$('gNights').value, extra: +$('gExtra').value, replace: $('gReplace').checked });
+});
+
+function restoreGen() { S.data.days = S.gen.snapshot; S.gen = null; }
+
+function runGen(opts) {
+  toast('Generando turnos…');
+  setTimeout(() => {
+    const snapshot = JSON.parse(JSON.stringify(S.data.days));
+    // si se pidió rehacer: se vacían mañana, tarde y noche del rango
+    if (opts.replace) {
+      for (let d = new Date(opts.from); d <= opts.to; d = addDays(d, 1)) {
+        const day = S.data.days[keyOf(d)]; if (!day) continue;
+        day.m = ['', '', '', '']; day.t = ['', '', '', '']; day.n = ['', '', ''];
+      }
+    }
+    const seed = Math.floor(Math.random() * 1e9) + 1;
+    let res;
+    try { res = TurnosGen.generate({ days: S.data.days, people: S.data.people, from: opts.from, to: opts.to, nightLen: opts.nightLen, extra: opts.extra, seed }); }
+    catch (err) { S.data.days = snapshot; toast('No se pudo generar: ' + err.message, true); return; }
+    if (res.error) { S.data.days = snapshot; toast(res.error, true); return; }
+    const cells = new Set();
+    const put = (k, g, codes) => {
+      const d = ensureDay(k);
+      const we = isWeekend(fromKey(k));
+      const order = g === 'n' ? [0, 1] : we ? [0] : [1, 2, 0, 3]; // primero las de consola
+      for (const c of codes) {
+        const i = order.find((j) => !d[g][j]);
+        if (i === undefined) { res.warnings.push(`${fmtD(fromKey(k))}: no hay casilla libre para ${c}`); continue; }
+        d[g][i] = c; cells.add(`${k}|${g}|${i}`);
+      }
+    };
+    for (const [k, a] of Object.entries(res.add)) { put(k, 'm', a.m); put(k, 't', a.t); put(k, 'n', a.n); }
+    S.gen = { snapshot, opts, res, cells };
+    S.cursor = new Date(opts.from.getFullYear(), opts.from.getMonth(), 1);
+    S.view = 'sheet';
+    render(); scrollTo(0, 0);
+    toast(res.count ? `Listo: ${res.count} turnos propuestos. Revisalos y tocá Aplicar.` : 'No había nada para completar en esas fechas.');
+  }, 40);
+}
+
+function genBanner() {
+  if (!S.gen) return '';
+  const { res, opts } = S.gen;
+  const stats = res.stats.map((x) => `<span class="gst">${chip(x.code)} ${x.dias} días${x.noches ? ` · ${x.noches} noches` : ''}</span>`).join('');
+  const warn = res.warnings.length
+    ? `<div class="gwarn"><b>⚠ Ojo con esto (${res.warnings.length}):</b><ul>${res.warnings.slice(0, 12).map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>`
+    : '<div class="gok">✔ Se cumplen todas las reglas.</div>';
+  return `<div class="genbar">
+    <div class="gtitle">⚡ Propuesta del ${fmtD(opts.from)} al ${fmtD(opts.to)} · ${res.count} turnos nuevos <small>(marcados con borde punteado)</small></div>
+    ${warn}<div class="gstats">${stats}</div>
+    <div class="gbtns"><button class="btn primary" data-gen="apply">Aplicar</button><button class="btn" data-gen="again">Otra opción</button><button class="btn" data-gen="discard">Descartar</button></div>
+  </div>`;
+}
+
+$('main').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-gen]'); if (!b || !S.gen) return;
+  const act = b.dataset.gen;
+  if (act === 'apply') { S.gen = null; render(); toast('Aplicado. Tocá 💾 para guardarlo.'); }
+  if (act === 'discard') { restoreGen(); render(); toast('Propuesta descartada'); }
+  if (act === 'again') { const o = S.gen.opts; restoreGen(); runGen(o); }
+});
+
 // ---------- Personal ----------
 $('btnPeople').onclick = () => {
   $('peopleList').innerHTML = '';
-  S.data.people.forEach((p) => addPersonRow(p));
+  const inferred = TurnosGen.inferGroups(S.data.people, S.data.days);
+  S.data.people.forEach((p, i) => addPersonRow({ ...p, grupo: p.grupo || inferred[i].grupo }));
   $('peopleDlg').showModal();
 };
 function addPersonRow(p = { code: '', name: '' }) {
   const div = document.createElement('div'); div.className = 'pr';
-  div.innerHTML = `<input class="code" maxlength="6" placeholder="Inic." value="${esc(p.code)}"><input class="name" maxlength="60" placeholder="Nombre (opcional)" value="${esc(p.name)}"><button type="button" title="Quitar" aria-label="Quitar">✕</button>`;
+  div.innerHTML = `<input class="code" maxlength="6" placeholder="Inic." value="${esc(p.code)}"><input class="name" maxlength="60" placeholder="Nombre (opcional)" value="${esc(p.name)}">` +
+    `<select class="grupo"><option value="">—</option><option value="m"${p.grupo === 'm' ? ' selected' : ''}>Mañana</option><option value="t"${p.grupo === 't' ? ' selected' : ''}>Tarde</option></select>` +
+    `<input type="checkbox" class="noches" title="Hace noches"${p.noches === false ? '' : ' checked'}><button type="button" title="Quitar" aria-label="Quitar">✕</button>`;
   div.querySelector('button').onclick = () => div.remove();
   $('peopleList').appendChild(div);
   return div;
@@ -533,6 +620,8 @@ $('peopleForm').addEventListener('submit', (e) => {
   S.data.people = [...$('peopleList').querySelectorAll('.pr')].map((d) => ({
     code: d.querySelector('.code').value.toUpperCase().replace(/[^A-Z0-9ÑÁÉÍÓÚÜ]/g, '').slice(0, 6),
     name: d.querySelector('.name').value.trim().slice(0, 60),
+    ...(d.querySelector('.grupo').value ? { grupo: d.querySelector('.grupo').value } : {}),
+    ...(d.querySelector('.noches').checked ? {} : { noches: false }),
   })).filter((p) => p.code && !seen.has(p.code) && seen.add(p.code));
   $('peopleDlg').close(); render();
 });

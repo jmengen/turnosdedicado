@@ -38,6 +38,10 @@
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
       <span>Editar</span>
     </button>
+    <button id="btnGen" class="btn" hidden title="Generar turnos automáticamente">
+      <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M7 2v11h3v9l7-12h-4l4-8z"/></svg>
+      <span>Generar</span>
+    </button>
     <button id="btnDone" class="btn" hidden>Terminar</button>
   </div>
 </header>
@@ -78,10 +82,44 @@
   </form>
 </dialog>
 
+<dialog id="genDlg">
+  <form id="genForm">
+    <h2>Generar turnos automáticamente</h2>
+    <p class="muted">Completa Mañana, Tarde y Noche respetando las reglas. Lo que ya está cargado (licencias, turnos a mano) se respeta.
+      Antes de aplicar vas a ver cómo queda.</p>
+    <div class="grid2">
+      <label>Desde <input type="date" id="gFrom" required min="2026-12-01" max="2027-12-31"></label>
+      <label>Hasta <input type="date" id="gTo" required min="2026-12-01" max="2027-12-31"></label>
+      <label>Noches seguidas
+        <select id="gNights"><option value="5">5 noches</option><option value="6">6 noches</option></select></label>
+      <label>Días extra por persona
+        <select id="gExtra"><option value="0">Ninguno</option><option value="1" selected>+1 día</option><option value="2">+2 días</option></select></label>
+    </div>
+    <label class="chk"><input type="checkbox" id="gReplace"><span>Rehacer también Mañana, Tarde y Noche ya cargadas en esas fechas
+      <small>Licencias, intermedio, GC y observaciones no se tocan.</small></span></label>
+    <details class="rules"><summary>Reglas que se aplican</summary>
+      <ul>
+        <li>Fin de semana y feriados: 1 persona por turno. Entre semana: 1 o 2.</li>
+        <li>Cada uno hace el turno de su grupo (Mañana o Tarde). Las noches rotan entre todos por igual.</li>
+        <li>Noches en bloques de 5 (o 6) seguidas, con 2 días libres antes y 2 después.</li>
+        <li>Máximo 5 días de trabajo seguidos. Descansos de 2 a 5 días.</li>
+        <li>Días extra: se suman al mínimo necesario aunque queden 2 en el mismo turno.</li>
+      </ul>
+      <p class="muted">El grupo de cada persona se cambia en <b>Personal</b>.</p>
+    </details>
+    <p id="gErr" class="err"></p>
+    <div class="row">
+      <button type="button" class="btn" id="gCancel">Cancelar</button>
+      <button type="submit" class="btn primary">Generar</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="peopleDlg">
   <form id="peopleForm">
     <h2>Personal</h2>
-    <p class="muted">Iniciales que se usan en los turnos. El nombre es opcional.</p>
+    <p class="muted">Iniciales que se usan en los turnos. El grupo y "noches" los usa el generador automático.</p>
+    <div class="prh"><span>Inic.</span><span>Nombre</span><span>Grupo</span><span>Noches</span><span></span></div>
     <div id="peopleList"></div>
     <button type="button" class="btn small" id="pAdd">+ Agregar persona</button>
     <div class="row">
@@ -93,6 +131,7 @@
 
 <div id="toast" class="toast" hidden></div>
 <datalist id="codes"></datalist>
+<script src="/generator.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
