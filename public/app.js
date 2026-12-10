@@ -45,6 +45,7 @@ const S = {
   view: 'sheet',
   cursor: clampDate(new Date()),
   hl: localStorage.getItem('turnos_hl') || null, // persona resaltada
+  compactPref: localStorage.getItem('turnos_compact'), // '1' / '0' / null (automático)
 };
 const $ = (id) => document.getElementById(id);
 const pad = (n) => String(n).padStart(2, '0');
@@ -55,6 +56,8 @@ const sameDay = (a, b) => keyOf(a) === keyOf(b);
 const inRange = (d) => d >= MIN && d <= MAX;
 const isWeekend = (d) => d.getDay() === 0 || d.getDay() === 6;
 const daysIn = (y, m0) => new Date(y, m0 + 1, 0).getDate();
+const narrowMQ = matchMedia('(max-width: 720px)');
+const isCompact = () => !S.editing && narrowMQ.matches && S.compactPref !== '0';
 function clampDate(d) { d = new Date(d.getFullYear(), d.getMonth(), d.getDate()); return d < MIN ? new Date(MIN) : d > MAX ? new Date(MAX) : d; }
 
 // ---------- Datos ----------
@@ -225,20 +228,22 @@ function renderMain() {
 }
 function renderTabs() {
   const t = $('mtabs');
-  t.hidden = !S.editing && S.view === 'stats';
+  const stats = !S.editing && S.view === 'stats';
   let h = '';
   for (let i = 0; i < 13; i++) {
     const d = new Date(2026, 11 + i, 1);
-    const on = d.getFullYear() === S.cursor.getFullYear() && d.getMonth() === S.cursor.getMonth();
+    const on = !stats && d.getFullYear() === S.cursor.getFullYear() && d.getMonth() === S.cursor.getMonth();
     h += `<button data-tab="${keyOf(d)}"${on ? ' class="on"' : ''}>${SHORT_M[d.getMonth()]}${d.getFullYear() === 2026 ? ' 2026' : ''}</button>`;
   }
+  if (!S.editing) h += `<button data-view="stats" class="mob${stats ? ' on' : ''}">Resumen</button>`;
   t.innerHTML = h;
-  t.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const on = t.querySelector('.on');
+  if (on) t.scrollLeft = on.offsetLeft - t.clientWidth / 2 + on.offsetWidth / 2;
 }
 function applyHighlight() {
   localStorage.setItem('turnos_hl', S.hl || '');
   document.body.classList.toggle('hl', !!S.hl);
-  document.querySelectorAll('.sheet td.c').forEach((td) => td.classList.toggle('hit', !!S.hl && td.dataset.v === S.hl));
+  document.querySelectorAll('.sheet td.c, .sheet .cc').forEach((el) => el.classList.toggle('hit', !!S.hl && el.dataset.v === S.hl));
   $('people').querySelectorAll('.person').forEach((el) => el.classList.toggle('on', el.dataset.code === S.hl));
   $('btnAll').hidden = !S.hl;
 }
@@ -304,12 +309,46 @@ function renderStats(main) {
 }
 
 // ---------- Planilla tipo Excel (modo edición) ----------
+function compactSwitch(compact) {
+  return `<span class="vsw narrow-only"><button data-compact="1"${compact ? ' class="on"' : ''}>Compacta</button><button data-compact="0"${compact ? '' : ' class="on"'}>Completa</button></span>`;
+}
+
+// Vista para celular: una columna por bloque (como el Excel pero sin celdas vacías)
+function renderCompact(main) {
+  const y = S.cursor.getFullYear(), m = S.cursor.getMonth(), today = new Date();
+  const nd = daysIn(y, m);
+  const keys = Array.from({ length: nd }, (_, i) => keyOf(new Date(y, m, i + 1)));
+  const used = (g) => keys.some((k) => entries(k).some((e) => e.g.key === g));
+  const groups = GROUPS.filter((g) => !g.text && (['m', 'i', 't', 'n'].includes(g.key) || used(g.key)));
+  const short = { m: 'MAÑANA', i: 'INTERM.', t: 'TARDE', n: 'NOCHE', gc: 'GC', lic: 'LIC.' };
+  let h = `<div class="sheetwrap"><h2 class="mtitle">${MONTH_NAMES[m].toUpperCase()} ${y}${compactSwitch(true)}</h2>
+    <div class="scroll compact"><table class="sheet compact"><thead><tr><th class="day">DÍA</th>${groups.map((g) => `<th class="g">${short[g.key]}</th>`).join('')}</tr></thead><tbody>`;
+  for (const k of keys) {
+    const d = fromKey(k), day = S.data.days[k] || {}, we = isWeekend(d);
+    const cl = [we ? 'we' : '', day.fer ? 'fer' : '', sameDay(d, today) ? 'today' : ''].filter(Boolean).join(' ');
+    const es = entries(k);
+    h += `<tr data-k="${k}"${cl ? ` class="${cl}"` : ''}><td class="day"><small>${WD_SHORT[d.getDay()]}</small>${d.getDate()}</td>`;
+    for (const g of groups) {
+      const list = es.filter((e) => e.g === g);
+      h += `<td class="g cg">${list.map((e) => `<span class="cc" data-v="${esc(e.code)}" style="${pStyle(e.code)}"${e.slot ? ` title="${e.slot}"` : ''}>${esc(e.code)}${e.slot === 'Consola' ? '<sup>c</sup>' : e.slot === 'IP' ? '<sup>ip</sup>' : ''}</span>`).join('')}</td>`;
+    }
+    h += '</tr>';
+    if (day.nota) h += `<tr class="nrow"><td></td><td colspan="${groups.length}">${esc(day.nota)}</td></tr>`;
+  }
+  h += `</tbody></table></div><p class="cnote">c = consola · ip = IP${day0Fer(keys) ? ' · rosa = feriado' : ''}</p><div class="msum"></div></div>`;
+  main.innerHTML = h;
+  renderMonthSummary();
+  applyHighlight();
+}
+const day0Fer = (keys) => keys.some((k) => S.data.days[k]?.fer);
+
 function renderSheet(main) {
+  if (isCompact()) return renderCompact(main);
   const y = S.cursor.getFullYear(), m = S.cursor.getMonth(), today = new Date();
   const ed = S.editing;
-  let h = `<div class="sheetwrap${ed ? ' ed' : ''}"><div class="help"${ed ? '' : ' hidden'}>Escribí las iniciales y movete con <b>Enter</b>, <b>Tab</b> o las <b>flechas</b>. Podés <b>pegar</b> un bloque copiado del Excel.
-    Tocá el <b>día</b> para marcarlo feriado. Cambiá de mes con las flechas de arriba. Guardá con 💾 o <b>Ctrl+S</b>.</div>
-    <h2 class="mtitle">${MONTH_NAMES[m].toUpperCase()} ${y}</h2><div class="scroll"><table class="sheet${ed ? ' editable' : ''}">`;
+  let h = `<div class="sheetwrap${ed ? ' ed' : ''}"><div class="help"${ed ? '' : ' hidden'}>Escribí las iniciales en cada casilla (<b>Enter</b>, <b>Tab</b> o <b>flechas</b> para moverte). Podés <b>pegar</b> bloques copiados del Excel.
+    Tocá el <b>día</b> para marcarlo feriado. Guardá con 💾<span class="wide-only"> o <b>Ctrl+S</b></span>.</div>
+    <h2 class="mtitle">${MONTH_NAMES[m].toUpperCase()} ${y}${ed ? '' : compactSwitch(false)}</h2><div class="scroll"><table class="sheet${ed ? ' editable' : ''}">`;
   // encabezado igual al Excel
   let r1 = '<tr><th class="day" rowspan="2">DÍA</th>', r2 = '<tr>';
   for (const g of GROUPS) {
@@ -506,15 +545,26 @@ function move(dir) {
 }
 $('btnPrev').onclick = () => move(-1);
 $('btnNext').onclick = () => move(1);
-$('btnToday').onclick = () => { S.cursor = clampDate(new Date()); render(); };
+$('btnToday').onclick = () => { S.cursor = clampDate(new Date()); if (S.view === 'stats') S.view = 'sheet'; render(); scrollToToday(); };
 $('views').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   S.view = b.dataset.v; render();
 });
 $('mtabs').addEventListener('click', (e) => {
+  const v = e.target.closest('[data-view]');
+  if (v) { S.view = v.dataset.view; render(); scrollTo(0, 0); return; }
   const b = e.target.closest('[data-tab]'); if (!b) return;
-  S.cursor = fromKey(b.dataset.tab); render();
+  S.cursor = fromKey(b.dataset.tab); S.view = 'sheet'; render(); scrollTo(0, 0);
 });
+$('main').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-compact]'); if (!b) return;
+  S.compactPref = b.dataset.compact; localStorage.setItem('turnos_compact', S.compactPref); renderMain();
+});
+narrowMQ.addEventListener('change', () => { if (!S.editing) renderMain(); });
+function scrollToToday() {
+  const tr = document.querySelector('.sheet tr.today');
+  if (tr && narrowMQ.matches) tr.scrollIntoView({ block: 'center' });
+}
 $('people').addEventListener('click', (e) => {
   const p = e.target.closest('.person'); if (!p) return;
   S.hl = S.hl === p.dataset.code ? null : p.dataset.code;
@@ -537,4 +587,4 @@ function toast(msg, bad) {
   clearTimeout(toast._t); toast._t = setTimeout(() => { t.hidden = true; }, 3000);
 }
 
-load().then(render).catch(() => { $('status').textContent = 'No se pudieron cargar los turnos. Revisá la conexión.'; render(); });
+load().then(() => { render(); scrollToToday(); }).catch(() => { $('status').textContent = 'No se pudieron cargar los turnos. Revisá la conexión.'; render(); });
