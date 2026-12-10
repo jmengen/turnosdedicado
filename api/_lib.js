@@ -11,17 +11,37 @@ const DEFAULT_HASH = '99f93c8d2896c256fcd40dc962a64ad6fbe4be060cf87ccb337d51f0c6
 const DATA_KEY = 'turnos:data';
 
 // ---- Almacenamiento ----
-// Acepta Upstash / Vercel KV por REST (KV_REST_API_URL + KV_REST_API_TOKEN)
-// o cualquier Redis por conexión directa (REDIS_URL, p. ej. "Redis" del Marketplace de Vercel).
-const REDIS_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-const REDIS_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-const TCP_URL = [process.env.REDIS_URL, process.env.KV_URL].find((u) => /^rediss?:\/\//.test(u || ''));
-const LOCAL_FILE = process.env.LOCAL_STORE_FILE; // sólo para pruebas locales
+// Funciona con cualquiera de estas bases (la que esté conectada en Vercel):
+//  · Postgres (Neon, Supabase, etc.): POSTGRES_URL o DATABASE_URL — la tabla se crea sola
+//  · Upstash / Vercel KV por REST: KV_REST_API_URL + KV_REST_API_TOKEN
+//  · Redis por conexión directa: REDIS_URL
+const env = process.env;
+const PG_URL = env.POSTGRES_URL || env.DATABASE_URL || env.POSTGRES_PRISMA_URL || env.SUPABASE_DB_URL || env.NEON_DATABASE_URL;
+const REST_URL = env.KV_REST_API_URL || env.UPSTASH_REDIS_REST_URL;
+const REST_TOKEN = env.KV_REST_API_TOKEN || env.UPSTASH_REDIS_REST_TOKEN;
+const TCP_URL = [env.REDIS_URL, env.KV_URL].find((u) => /^rediss?:\/\//.test(u || ''));
+const LOCAL_FILE = env.LOCAL_STORE_FILE; // sólo para pruebas locales
 
-const useRest = Boolean(REDIS_URL && REDIS_TOKEN);
-const useRedis = useRest || Boolean(TCP_URL);
-export const storeConfigured = () => useRedis || Boolean(LOCAL_FILE);
+const backend = PG_URL ? 'pg' : REST_URL && REST_TOKEN ? 'rest' : TCP_URL ? 'redis' : LOCAL_FILE ? 'file' : null;
+export const storeConfigured = () => Boolean(backend);
 
+// --- Postgres ---
+let pgSql, pgReady;
+async function pg() {
+  if (!pgSql) {
+    const { default: postgres } = await import('postgres');
+    const local = /@(localhost|127\.0\.0\.1)[:/]/.test(PG_URL);
+    pgSql = postgres(PG_URL, { prepare: false, max: 1, idle_timeout: 20, connect_timeout: 10, ssl: local ? false : 'require', onnotice: () => {} });
+  }
+  if (!pgReady) {
+    pgReady = pgSql`create table if not exists turnos_kv (k text primary key, v text not null, exp timestamptz)`
+      .catch((e) => { pgReady = null; throw e; });
+  }
+  await pgReady;
+  return pgSql;
+}
+
+// --- Redis ---
 let tcpClient;
 async function tcp() {
   if (tcpClient?.isOpen) return tcpClient;
@@ -31,12 +51,11 @@ async function tcp() {
   await tcpClient.connect();
   return tcpClient;
 }
-
 async function redis(...cmd) {
-  if (!useRest) return (await tcp()).sendCommand(cmd.map(String));
-  const r = await fetch(REDIS_URL, {
+  if (backend === 'redis') return (await tcp()).sendCommand(cmd.map(String));
+  const r = await fetch(REST_URL, {
     method: 'POST',
-    headers: { Authorization: 'Bearer ' + REDIS_TOKEN, 'Content-Type': 'application/json' },
+    headers: { Authorization: 'Bearer ' + REST_TOKEN, 'Content-Type': 'application/json' },
     body: JSON.stringify(cmd),
   });
   const j = await r.json().catch(() => ({ error: 'respuesta inválida de la base (' + r.status + ')' }));
@@ -44,55 +63,86 @@ async function redis(...cmd) {
   return j.result;
 }
 
-export async function loadData() {
-  if (useRedis) {
-    const raw = await redis('GET', DATA_KEY);
-    return raw ? JSON.parse(raw) : structuredClone(seed);
+// --- Operaciones genéricas: get / set (con vencimiento opcional) / incr ---
+async function kvGet(k) {
+  if (backend === 'pg') {
+    const sql = await pg();
+    const rows = await sql`select v from turnos_kv where k = ${k} and (exp is null or exp > now())`;
+    return rows[0]?.v ?? null;
   }
-  if (LOCAL_FILE) {
+  if (backend === 'file') {
     const fs = await import('node:fs/promises');
-    try { return JSON.parse(await fs.readFile(LOCAL_FILE, 'utf8')); } catch { return structuredClone(seed); }
+    try { return JSON.parse(await fs.readFile(LOCAL_FILE, 'utf8'))[k] ?? null; } catch { return null; }
   }
-  return structuredClone(seed);
+  return redis('GET', k);
+}
+async function kvSet(k, v, ttlSec) {
+  if (backend === 'pg') {
+    const sql = await pg();
+    const exp = ttlSec ? new Date(Date.now() + ttlSec * 1000) : null;
+    await sql`insert into turnos_kv (k, v, exp) values (${k}, ${v}, ${exp})
+              on conflict (k) do update set v = excluded.v, exp = excluded.exp`;
+    return;
+  }
+  if (backend === 'file') {
+    const fs = await import('node:fs/promises');
+    let all = {}; try { all = JSON.parse(await fs.readFile(LOCAL_FILE, 'utf8')); } catch {}
+    all[k] = v; await fs.writeFile(LOCAL_FILE, JSON.stringify(all));
+    return;
+  }
+  if (ttlSec) await redis('SET', k, v, 'EX', ttlSec); else await redis('SET', k, v);
+}
+async function kvIncr(k, ttlSec) {
+  if (backend === 'pg') {
+    const sql = await pg();
+    const exp = new Date(Date.now() + ttlSec * 1000);
+    const rows = await sql`insert into turnos_kv (k, v, exp) values (${k}, '1', ${exp})
+      on conflict (k) do update set
+        v = case when turnos_kv.exp < now() then '1' else ((turnos_kv.v)::int + 1)::text end,
+        exp = case when turnos_kv.exp < now() then excluded.exp else turnos_kv.exp end
+      returning v`;
+    return Number(rows[0].v);
+  }
+  if (backend === 'file') return 0;
+  const n = await redis('INCR', k);
+  if (Number(n) === 1) await redis('EXPIRE', k, ttlSec);
+  return Number(n);
+}
+
+export async function loadData() {
+  if (!backend) return structuredClone(seed);
+  const raw = await kvGet(DATA_KEY);
+  return raw ? JSON.parse(raw) : structuredClone(seed);
 }
 
 export async function saveData(data) {
   const raw = JSON.stringify(data);
-  if (useRedis) {
-    await redis('SET', DATA_KEY, raw);
-    // copia de respaldo por día (se conservan 60 días)
-    const day = new Date().toISOString().slice(0, 10);
-    await redis('SET', 'turnos:backup:' + day, raw, 'EX', 60 * 86400);
-    return;
-  }
-  const fs = await import('node:fs/promises');
-  await fs.writeFile(LOCAL_FILE, raw);
+  await kvSet(DATA_KEY, raw);
+  // copia de respaldo por día (se conserva 60 días)
+  const day = new Date().toISOString().slice(0, 10);
+  await kvSet('turnos:backup:' + day, raw, 60 * 86400);
+  if (backend === 'pg') { const sql = await pg(); await sql`delete from turnos_kv where exp < now()`; }
 }
 
-// Límite simple de intentos de login por IP
+// Límite simple de intentos de login por IP (10 fallos cada 15 minutos)
 export async function tooManyAttempts(ip, failed) {
-  if (!useRedis) return false;
+  if (!backend || backend === 'file') return false;
   const key = 'turnos:login:' + ip;
-  if (failed) {
-    const n = await redis('INCR', key);
-    if (n === 1) await redis('EXPIRE', key, 900);
-    return n > 10;
-  }
-  const n = Number(await redis('GET', key)) || 0;
-  return n >= 10;
+  if (failed) return (await kvIncr(key, 900)) > 10;
+  return (Number(await kvGet(key)) || 0) >= 10;
 }
 
 // ---- Autenticación ----
 function secret() {
-  return process.env.SESSION_SECRET || REDIS_TOKEN || TCP_URL || (LOCAL_FILE ? 'local-dev-secret' : null);
+  return env.SESSION_SECRET || PG_URL || REST_TOKEN || TCP_URL || (LOCAL_FILE ? 'local-dev-secret' : null);
 }
 
 export function checkCredentials(user, pass) {
   user = String(user || '').trim().toLowerCase();
   pass = String(pass || '');
-  if (process.env.ADMIN_PASSWORD) {
-    const u = (process.env.ADMIN_USER || DEFAULT_USER).toLowerCase();
-    return user === u && safeEq(pass, process.env.ADMIN_PASSWORD);
+  if (env.ADMIN_PASSWORD) {
+    const u = (env.ADMIN_USER || DEFAULT_USER).toLowerCase();
+    return user === u && safeEq(pass, env.ADMIN_PASSWORD);
   }
   if (user !== DEFAULT_USER) return false;
   const h = crypto.scryptSync(pass, DEFAULT_SALT, 32, { N: 16384, r: 8, p: 1 }).toString('hex');

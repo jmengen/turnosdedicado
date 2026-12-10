@@ -204,7 +204,7 @@ setInterval(async () => {
       const y = scrollY; applyServer(j); render(); scrollTo(0, y); toast('Turnos actualizados');
     }
   } catch { /* sin conexión */ }
-}, 30000);
+}, 60000);
 
 // ---------- Render general ----------
 function render() {
