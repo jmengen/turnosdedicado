@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>Turnos ESA 2027</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect x='2' y='3' width='20' height='19' rx='4' fill='%231a73e8'/><rect x='2' y='3' width='20' height='6' rx='3' fill='%23174ea6'/><text x='12' y='19' font-size='10' font-family='Arial' font-weight='700' fill='white' text-anchor='middle'>T</text></svg>">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <button id="btnMenu" class="icon-btn" title="Menú" aria-label="Menú">
+    <svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+  </button>
+  <div class="logo">
+    <svg viewBox="0 0 24 24" width="32" height="32"><rect x="2" y="3" width="20" height="19" rx="4" fill="#1a73e8"/><rect x="2" y="3" width="20" height="6" rx="3" fill="#174ea6"/><text x="12" y="19" font-size="10" font-family="Arial" font-weight="700" fill="#fff" text-anchor="middle">T</text></svg>
+    <span>Turnos ESA</span>
+  </div>
+  <button id="btnToday" class="btn">Hoy</button>
+  <div class="nav">
+    <button id="btnPrev" class="icon-btn" title="Anterior" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg></button>
+    <button id="btnNext" class="icon-btn" title="Siguiente" aria-label="Siguiente"><svg viewBox="0 0 24 24"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg></button>
+  </div>
+  <h2 id="label" class="label"></h2>
+  <div class="spacer"></div>
+  <div id="views" class="seg" role="tablist">
+    <button data-v="month">Mes</button>
+    <button data-v="week">Semana</button>
+    <button data-v="agenda">Agenda</button>
+    <button data-v="stats">Resumen</button>
+  </div>
+  <div class="actions">
+    <span id="dirty" class="dirty" hidden>Sin guardar</span>
+    <button id="btnSave" class="btn primary" hidden title="Guardar (Ctrl+S)">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"/></svg>
+      <span>Guardar</span>
+    </button>
+    <button id="btnEdit" class="btn">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+      <span>Editar</span>
+    </button>
+    <button id="btnDone" class="btn" hidden>Terminar</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside id="side" class="side">
+    <div id="mini" class="mini"></div>
+    <div class="side-sec">
+      <div class="side-h">Personal <button id="btnAll" class="link">ver todos</button></div>
+      <div id="people"></div>
+      <button id="btnPeople" class="btn small" hidden>Editar personal</button>
+    </div>
+    <div class="side-sec">
+      <div class="side-h">Días trabajados · <span id="sideMonth"></span></div>
+      <div id="sideStats"></div>
+    </div>
+    <div class="side-sec">
+      <div class="side-h">Turnos</div>
+      <div id="shiftLegend" class="shift-legend"></div>
+    </div>
+    <div class="side-sec side-foot">
+      <div id="status" class="status">Cargando…</div>
+      <button id="btnLogout" class="link" hidden>Cerrar sesión</button>
+    </div>
+  </aside>
+  <div id="scrim" class="scrim" hidden></div>
+  <main id="main"></main>
+</div>
+
+<dialog id="dayDlg" class="day-dlg"></dialog>
+
+<dialog id="loginDlg">
+  <form id="loginForm">
+    <h2>Iniciar sesión para editar</h2>
+    <label>Usuario <input id="lUser" autocomplete="username" required autocapitalize="none" spellcheck="false"></label>
+    <label>Clave <input id="lPass" type="password" autocomplete="current-password" required></label>
+    <p id="lErr" class="err"></p>
+    <div class="row">
+      <button type="button" class="btn" id="lCancel">Cancelar</button>
+      <button type="submit" class="btn primary">Entrar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="peopleDlg">
+  <form id="peopleForm">
+    <h2>Personal</h2>
+    <p class="muted">Iniciales que se usan en los turnos. El nombre es opcional.</p>
+    <div id="peopleList"></div>
+    <button type="button" class="btn small" id="pAdd">+ Agregar persona</button>
+    <div class="row">
+      <button type="button" class="btn" id="pCancel">Cancelar</button>
+      <button type="submit" class="btn primary">Aceptar</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" hidden></div>
+<datalist id="codes"></datalist>
+<script src="/app.js"></script>
+</body>
+</html>
