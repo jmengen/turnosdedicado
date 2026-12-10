@@ -42,9 +42,9 @@ const S = {
   meta: {},
   storeConfigured: true,
   editing: false,
-  view: localStorage.getItem('turnos_view') || (innerWidth < 720 ? 'agenda' : 'month'),
+  view: 'sheet',
   cursor: clampDate(new Date()),
-  hidden: new Set(JSON.parse(localStorage.getItem('turnos_hidden') || '[]')),
+  hl: localStorage.getItem('turnos_hl') || null, // persona resaltada
 };
 const $ = (id) => document.getElementById(id);
 const pad = (n) => String(n).padStart(2, '0');
@@ -54,7 +54,6 @@ const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 
 const sameDay = (a, b) => keyOf(a) === keyOf(b);
 const inRange = (d) => d >= MIN && d <= MAX;
 const isWeekend = (d) => d.getDay() === 0 || d.getDay() === 6;
-const mondayOf = (d) => addDays(d, -((d.getDay() + 6) % 7));
 const daysIn = (y, m0) => new Date(y, m0 + 1, 0).getDate();
 function clampDate(d) { d = new Date(d.getFullYear(), d.getMonth(), d.getDate()); return d < MIN ? new Date(MIN) : d > MAX ? new Date(MAX) : d; }
 
@@ -107,7 +106,6 @@ function entries(k) {
   }
   return out;
 }
-const visible = (code) => !S.hidden.has(code);
 
 function personColor(code) {
   const idx = S.data.people.findIndex((p) => p.code === code);
@@ -221,23 +219,32 @@ function render() {
 }
 function renderMain() {
   const main = $('main');
-  if (S.editing) renderSheet(main);
-  else ({ month: renderMonth, week: renderWeek, agenda: renderAgenda, stats: renderStats }[S.view] || renderMonth)(main);
+  if (S.editing || S.view !== 'stats') renderSheet(main);
+  else renderStats(main);
+  renderTabs();
 }
-function syncPeopleFilter() {
-  localStorage.setItem('turnos_hidden', JSON.stringify([...S.hidden]));
-  $('people').querySelectorAll('.person').forEach((el) => el.classList.toggle('on', visible(el.dataset.code)));
-  $('btnAll').hidden = S.hidden.size === 0;
-  renderMain();
+function renderTabs() {
+  const t = $('mtabs');
+  t.hidden = !S.editing && S.view === 'stats';
+  let h = '';
+  for (let i = 0; i < 13; i++) {
+    const d = new Date(2026, 11 + i, 1);
+    const on = d.getFullYear() === S.cursor.getFullYear() && d.getMonth() === S.cursor.getMonth();
+    h += `<button data-tab="${keyOf(d)}"${on ? ' class="on"' : ''}>${SHORT_M[d.getMonth()]}${d.getFullYear() === 2026 ? ' 2026' : ''}</button>`;
+  }
+  t.innerHTML = h;
+  t.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+function applyHighlight() {
+  localStorage.setItem('turnos_hl', S.hl || '');
+  document.body.classList.toggle('hl', !!S.hl);
+  document.querySelectorAll('.sheet td.c').forEach((td) => td.classList.toggle('hit', !!S.hl && td.dataset.v === S.hl));
+  $('people').querySelectorAll('.person').forEach((el) => el.classList.toggle('on', el.dataset.code === S.hl));
+  $('btnAll').hidden = !S.hl;
 }
 
 function labelText() {
   const c = S.cursor;
-  if (!S.editing && S.view === 'week') {
-    const a = mondayOf(c), b = addDays(a, 6);
-    if (a.getMonth() === b.getMonth()) return `${a.getDate()} – ${b.getDate()} ${SHORT_M[a.getMonth()].toLowerCase()} ${b.getFullYear()}`;
-    return `${a.getDate()} ${SHORT_M[a.getMonth()].toLowerCase()} – ${b.getDate()} ${SHORT_M[b.getMonth()].toLowerCase()} ${b.getFullYear()}`;
-  }
   if (!S.editing && S.view === 'stats') return 'Resumen 2027';
   return `${MONTH_NAMES[c.getMonth()]} ${c.getFullYear()}`;
 }
@@ -249,25 +256,13 @@ function updateDirty() {
 }
 
 function renderSide() {
-  // mini calendario
   const c = S.cursor, y = c.getFullYear(), m = c.getMonth();
-  const first = mondayOf(new Date(y, m, 1)), today = new Date();
-  let h = `<div class="mini-h"><span>${MONTH_NAMES[m]} ${y}</span><span style="display:flex">
-    <button class="icon-btn" data-mini="-1" aria-label="Mes anterior"><svg viewBox="0 0 24 24"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg></button>
-    <button class="icon-btn" data-mini="1" aria-label="Mes siguiente"><svg viewBox="0 0 24 24"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg></button></span></div><div class="mini-g">`;
-  h += ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((x) => `<div class="wd">${x}</div>`).join('');
-  for (let i = 0; i < 42; i++) {
-    const d = addDays(first, i);
-    const cl = [d.getMonth() !== m ? 'out' : '', sameDay(d, today) ? 'today' : sameDay(d, c) ? 'sel' : ''].filter(Boolean).join(' ');
-    h += `<button class="${cl}" data-go="${keyOf(d)}"${inRange(d) ? '' : ' disabled'}>${d.getDate()}</button>`;
-  }
-  $('mini').innerHTML = h + '</div>';
 
-  // personal (filtro como "Mis calendarios")
-  $('people').innerHTML = S.data.people.map((p) => `<div class="person${visible(p.code) ? ' on' : ''}" data-code="${esc(p.code)}" style="${pStyle(p.code)}">
+  // personal: tocar para resaltar sus turnos en la planilla
+  $('people').innerHTML = S.data.people.map((p) => `<div class="person${S.hl === p.code ? ' on' : ''}" data-code="${esc(p.code)}" style="${pStyle(p.code)}">
     <span class="box"><svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></span>
     <span class="nm">${esc(p.code)}${p.name ? ` <small>· ${esc(p.name)}</small>` : ''}</span></div>`).join('');
-  $('btnAll').hidden = S.hidden.size === 0;
+  $('btnAll').hidden = !S.hl;
 
   // días trabajados del mes
   const st = statsFor(new Date(y, m, 1), new Date(y, m, daysIn(y, m)));
@@ -278,104 +273,12 @@ function renderSide() {
       ${chip(x)}<span class="bar"><i style="width:${(st[x].days / max) * 100}%"></i></span><b>${st[x].days}</b></div>`).join('')
     : '<div class="muted">Sin turnos cargados</div>';
 
-  $('shiftLegend').innerHTML = GROUPS.filter((g) => !g.text).map((g) => `<span><i class="sh sh-${g.key}">${g.letter}</i>${g.label}</span>`).join('');
 
   let s = S.meta?.updatedAt ? 'Actualizado ' + new Date(S.meta.updatedAt).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' }) : 'Vista pública';
   if (S.editing) s = 'Modo edición · ' + s;
   if (!S.storeConfigured) s += ' · ⚠ base de datos sin conectar (no se puede guardar)';
   $('status').textContent = s;
   $('btnLogout').hidden = !tokenValid();
-}
-
-// ---------- Vista Mes ----------
-function renderMonth(main) {
-  const y = S.cursor.getFullYear(), m = S.cursor.getMonth();
-  const start = mondayOf(new Date(y, m, 1));
-  const end = addDays(mondayOf(new Date(y, m, daysIn(y, m))), 6);
-  const ndays = Math.round((end - start) / 864e5) + 1;
-  const vis = S.data.people.filter((p) => visible(p.code));
-  const only = vis.length === 1 && S.data.people.length > 1 ? vis[0].code : null;
-  const today = new Date();
-  let h = `<div class="month${only ? ' only' : ''}"><div class="mhead">${WD_HEAD.map((w) => `<div>${w}</div>`).join('')}</div><div class="mgrid" style="grid-template-rows:repeat(${ndays / 7},minmax(0,1fr))">`;
-  for (let i = 0; i < ndays; i++) {
-    const d = addDays(start, i), k = keyOf(d), day = S.data.days[k];
-    const ok = inRange(d);
-    const cl = ['mcell', d.getMonth() !== m ? 'out' : '', isWeekend(d) ? 'we' : '', day?.fer ? 'fer' : '', ok ? '' : 'dis', sameDay(d, today) ? 'today' : ''].filter(Boolean).join(' ');
-    h += `<div class="${cl}"${ok ? ` data-day="${k}"` : ''}><div class="top-row"><span class="dn">${d.getDate() === 1 ? SHORT_M[d.getMonth()] + ' ' : ''}${d.getDate()}</span>${day?.fer ? '<span class="ferlbl">Feriado</span>' : ''}</div>`;
-    if (ok) h += cellEvents(k, only);
-    h += '</div>';
-  }
-  main.innerHTML = h + '</div></div>';
-}
-
-function cellEvents(k, only) {
-  const es = entries(k).filter((e) => visible(e.code));
-  let h = '';
-  if (only) {
-    for (const e of es) h += `<div class="ev full" style="${pStyle(e.code)}">${e.g.label}${e.slot ? ' · ' + e.slot : ''}</div>`;
-  } else {
-    for (const g of GROUPS) {
-      if (g.text) continue;
-      const codes = [...new Set(es.filter((e) => e.g === g).map((e) => e.code))];
-      if (codes.length) h += `<div class="ev" title="${g.label}"><i class="sh sh-${g.key}">${g.letter}</i>${codes.map(chip).join('')}</div>`;
-    }
-  }
-  const nota = S.data.days[k]?.nota;
-  if (nota) h += `<div class="note" title="${esc(nota)}">${esc(nota)}</div>`;
-  return h;
-}
-
-// ---------- Vista Semana ----------
-function renderWeek(main) {
-  const a = mondayOf(S.cursor), today = new Date();
-  const days = Array.from({ length: 7 }, (_, i) => addDays(a, i));
-  let h = '<div class="week"><div class="wtable"><div></div>';
-  for (const d of days) {
-    const day = S.data.days[keyOf(d)];
-    h += `<div class="wh${day?.fer ? ' fer' : ''}"${inRange(d) ? ` data-day="${keyOf(d)}"` : ''}><div class="wd">${WD_HEAD[(d.getDay() + 6) % 7]}</div><span class="dn${sameDay(d, today) ? ' today' : ''}">${d.getDate()}</span>${day?.fer ? '<div class="ferlbl">Feriado</div>' : ''}</div>`;
-  }
-  for (const g of GROUPS) {
-    h += `<div class="wl">${g.text ? '' : `<i class="sh sh-${g.key}">${g.letter}</i>`}${g.label}</div>`;
-    for (const d of days) {
-      const k = keyOf(d), ok = inRange(d);
-      const cl = ['wc', isWeekend(d) ? 'we' : '', S.data.days[k]?.fer ? 'fer' : ''].filter(Boolean).join(' ');
-      let inner = '';
-      if (ok && g.text) { const n = S.data.days[k]?.nota; if (n) inner = `<div class="note">${esc(n)}</div>`; }
-      else if (ok) inner = entries(k).filter((e) => e.g === g && visible(e.code))
-        .map((e) => `<div class="blk" style="${pStyle(e.code)}">${esc(e.code)}${e.slot ? `<small>${e.slot}</small>` : ''}</div>`).join('');
-      h += `<div class="${cl}"${ok ? ` data-day="${k}"` : ''}>${inner}</div>`;
-    }
-  }
-  main.innerHTML = h + '</div></div>';
-}
-
-// ---------- Vista Agenda ----------
-function renderAgenda(main) {
-  const y = S.cursor.getFullYear(), m = S.cursor.getMonth(), today = new Date();
-  const filtering = S.hidden.size > 0;
-  let h = `<div class="agenda"><div class="amonth">${MONTH_NAMES[m]} ${y}</div>`;
-  let any = false;
-  for (let i = 1; i <= daysIn(y, m); i++) {
-    const d = new Date(y, m, i), k = keyOf(d), day = S.data.days[k];
-    const es = entries(k).filter((e) => visible(e.code));
-    if (filtering && !es.length) continue;
-    any = true;
-    let lines = '';
-    for (const g of GROUPS) {
-      if (g.text) continue;
-      const list = es.filter((e) => e.g === g);
-      if (list.length) lines += `<div class="aline"><i class="sh sh-${g.key}">${g.letter}</i><span class="lbl">${g.label}</span><span class="ps">${list.map((e) => chip(e.code)).join('')}</span></div>`;
-    }
-    if (day?.nota) lines += `<div class="aline"><i class="sh sh-nota">i</i><span>${esc(day.nota)}</span></div>`;
-    if (!lines) lines = '<div class="aempty">Sin turnos cargados</div>';
-    h += `<div class="aday${day?.fer ? ' fer' : ''}${sameDay(d, today) ? ' today' : ''}" data-day="${k}" id="ag-${k}">
-      <div class="adate"><span class="dn">${i}</span><span class="wd">${WD_SHORT[d.getDay()]}${day?.fer ? '<br>feriado' : ''}</span></div><div class="alines">${lines}</div></div>`;
-  }
-  if (!any) h += '<div class="aempty">No hay turnos para las personas seleccionadas este mes.</div>';
-  main.innerHTML = h + '</div>';
-  const t = document.getElementById('ag-' + keyOf(S.cursor));
-  if (t && S.cursor.getDate() > 1) { t.scrollIntoView({ block: 'start' }); scrollBy(0, -(document.querySelector('.top').offsetHeight + 8)); }
-  else scrollTo(0, 0);
 }
 
 // ---------- Vista Resumen ----------
@@ -400,41 +303,13 @@ function renderStats(main) {
   main.innerHTML = h;
 }
 
-// ---------- Detalle del día ----------
-function openDay(k) {
-  const d = fromKey(k), day = S.data.days[k];
-  const prev = addDays(d, -1), next = addDays(d, 1);
-  let h = `<div class="dh"><button class="icon-btn" data-dnav="${keyOf(prev)}"${inRange(prev) ? '' : ' disabled'} aria-label="Día anterior"><svg viewBox="0 0 24 24"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg></button>
-    <h2>${WD_LONG[d.getDay()]} ${d.getDate()} de ${MONTH_NAMES[d.getMonth()].toLowerCase()} ${d.getFullYear()}</h2>
-    <button class="icon-btn" data-dnav="${keyOf(next)}"${inRange(next) ? '' : ' disabled'} aria-label="Día siguiente"><svg viewBox="0 0 24 24"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg></button></div>`;
-  if (day?.fer) h += '<p><span class="ferbadge">Feriado</span></p>';
-  const es = entries(k);
-  for (const g of GROUPS) {
-    if (g.text) continue;
-    const list = es.filter((e) => e.g === g);
-    if (!list.length) continue;
-    h += `<div class="dline"><span class="lbl"><i class="sh sh-${g.key}">${g.letter}</i> ${g.label}</span><span class="ps">${list.map((e) => `<span class="slot">${chip(e.code)}${e.slot ? `<small>${e.slot}</small>` : ''}</span>`).join('')}</span></div>`;
-  }
-  if (day?.nota) h += `<div class="dline"><span class="lbl">Obs.</span><span>${esc(day.nota)}</span></div>`;
-  if (!es.length && !day?.nota) h += '<p class="muted">No hay turnos cargados para este día.</p>';
-  h += `<div class="row">${tokenValid() ? '<button class="btn" data-editday="' + k + '">Editar</button>' : ''}<button class="btn primary" data-close>Cerrar</button></div>`;
-  const dlg = $('dayDlg'); dlg.innerHTML = h;
-  if (!dlg.open) dlg.showModal();
-}
-$('dayDlg').addEventListener('click', (e) => {
-  const dlg = $('dayDlg');
-  if (e.target === dlg || e.target.closest('[data-close]')) return dlg.close();
-  const nav = e.target.closest('[data-dnav]'); if (nav && !nav.disabled) return openDay(nav.dataset.dnav);
-  const ed = e.target.closest('[data-editday]');
-  if (ed) { dlg.close(); S.cursor = fromKey(ed.dataset.editday); startEdit(ed.dataset.editday); }
-});
-
 // ---------- Planilla tipo Excel (modo edición) ----------
 function renderSheet(main) {
   const y = S.cursor.getFullYear(), m = S.cursor.getMonth(), today = new Date();
-  let h = `<div class="sheetwrap"><div class="help">Escribí las iniciales y movete con <b>Enter</b>, <b>Tab</b> o las <b>flechas</b>. Podés <b>pegar</b> un bloque copiado del Excel.
+  const ed = S.editing;
+  let h = `<div class="sheetwrap${ed ? ' ed' : ''}"><div class="help"${ed ? '' : ' hidden'}>Escribí las iniciales y movete con <b>Enter</b>, <b>Tab</b> o las <b>flechas</b>. Podés <b>pegar</b> un bloque copiado del Excel.
     Tocá el <b>día</b> para marcarlo feriado. Cambiá de mes con las flechas de arriba. Guardá con 💾 o <b>Ctrl+S</b>.</div>
-    <h2 class="mtitle">${MONTH_NAMES[m].toUpperCase()} ${y}</h2><div class="scroll"><table class="sheet">`;
+    <h2 class="mtitle">${MONTH_NAMES[m].toUpperCase()} ${y}</h2><div class="scroll"><table class="sheet${ed ? ' editable' : ''}">`;
   // encabezado igual al Excel
   let r1 = '<tr><th class="day" rowspan="2">DÍA</th>', r2 = '<tr>';
   for (const g of GROUPS) {
@@ -447,20 +322,35 @@ function renderSheet(main) {
     const d = new Date(y, m, dn), k = keyOf(d), day = getDay(k), we = isWeekend(d);
     if (!inRange(d)) continue;
     const cl = [we ? 'we' : '', day.fer ? 'fer' : '', sameDay(d, today) ? 'today' : ''].filter(Boolean).join(' ');
-    h += `<tr data-k="${k}"${cl ? ` class="${cl}"` : ''}><td class="day" title="Tocá para marcar/desmarcar feriado"><small>${WD_SHORT[d.getDay()]}</small>${dn}</td>`;
+    h += `<tr data-k="${k}"${cl ? ` class="${cl}"` : ''}><td class="day"${ed ? ' title="Tocá para marcar/desmarcar feriado"' : day.fer ? ' title="Feriado"' : ''}><small>${WD_SHORT[d.getDay()]}</small>${dn}</td>`;
     COLS.forEach((col, ci) => {
       const merged = we && col.g.mergeWeekend;
       if (merged && !col.first) return;
       const span = merged ? col.g.n : 1;
       const v = getVal(day, col);
       const tcl = ['c', col.first ? 'g' : '', col.g.text ? 'nota' : '', v && !col.g.text ? 'has' : ''].filter(Boolean).join(' ');
-      h += `<td class="${tcl}"${span > 1 ? ` colspan="${span}"` : ''}${v && !col.g.text ? ` style="${pStyle(v)}"` : ''}>` +
-        `<input data-r="${dn}" data-c="${ci}" data-span="${span}" value="${esc(v)}"${col.g.text ? ' maxlength="200"' : ' maxlength="12" list="codes"'} autocomplete="off" spellcheck="false" aria-label="${k} ${col.g.label}"></td>`;
+      h += `<td class="${tcl}"${span > 1 ? ` colspan="${span}"` : ''} data-v="${esc(v)}"${v && !col.g.text ? ` style="${pStyle(v)}"` : ''}>`;
+      if (!ed) { h += `<span>${esc(v)}</span></td>`; return; }
+      h += `<input data-r="${dn}" data-c="${ci}" data-span="${span}" value="${esc(v)}"${col.g.text ? ' maxlength="200"' : ' maxlength="12" list="codes"'} autocomplete="off" spellcheck="false" aria-label="${k} ${col.g.label}"></td>`;
     });
     h += '</tr>';
   }
-  main.innerHTML = h + '</tbody></table></div></div>';
-  wireSheet(main.querySelector('table.sheet'));
+  h += '</tbody></table></div><div class="msum"></div></div>';
+  main.innerHTML = h;
+  renderMonthSummary();
+  if (ed) wireSheet(main.querySelector('table.sheet'));
+  applyHighlight();
+}
+
+// Resumen del mes debajo de la planilla: días trabajados por persona
+function renderMonthSummary() {
+  const box = document.querySelector('.msum'); if (!box) return;
+  const y = S.cursor.getFullYear(), m = S.cursor.getMonth();
+  const st = statsFor(new Date(y, m, 1), new Date(y, m, daysIn(y, m)));
+  const codes = allCodes(st).filter((c) => st[c]);
+  if (!codes.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<h3>Días trabajados en ${MONTH_NAMES[m].toLowerCase()} ${y}</h3><table><tr><th>Persona</th><th>Mañana</th><th>Interm.</th><th>Tarde</th><th>Noche</th><th>GC</th><th class="tot">Días trab.</th><th>Fines de sem.</th><th>Feriados</th><th>Licencia</th></tr>` +
+    codes.map((c) => { const x = st[c]; return `<tr><td>${chip(c)} ${esc(personName(c))}</td><td>${x.m}</td><td>${x.i}</td><td>${x.t}</td><td>${x.n}</td><td>${x.gc}</td><td class="tot">${x.days}</td><td>${x.we}</td><td>${x.fer}</td><td>${x.lic}</td></tr>`; }).join('') + '</table>';
 }
 
 function wireSheet(table) {
@@ -528,19 +418,21 @@ function commit(inp) {
   v = v.trim();
   const k = td.parentElement.dataset.k, col = COLS[+inp.dataset.c];
   setVal(ensureDay(k), col, v);
+  td.dataset.v = v;
+  if (S.hl) td.classList.toggle('hit', v === S.hl);
   if (!isText) {
     td.classList.toggle('has', !!v);
     if (v) td.setAttribute('style', pStyle(v)); else td.removeAttribute('style');
   }
   updateDirty(); debounceSide();
 }
-let sideT; function debounceSide() { clearTimeout(sideT); sideT = setTimeout(renderSide, 250); }
+let sideT; function debounceSide() { clearTimeout(sideT); sideT = setTimeout(() => { renderSide(); renderMonthSummary(); }, 250); }
 
 // ---------- Modo edición ----------
 async function startEdit(focusKey) {
   if (!tokenValid()) { S.pendingEdit = focusKey || true; return openLogin(); }
   try { if (!isDirty()) await load(); } catch { /* sigue con lo que hay */ }
-  S.editing = true; closeMenu(); render(); scrollTo(0, 0);
+  S.editing = true; S.view = 'sheet'; closeMenu(); render(); scrollTo(0, 0);
   if (typeof focusKey === 'string') {
     const inp = document.querySelector(`tr[data-k="${focusKey}"] input`);
     if (inp) { inp.scrollIntoView({ block: 'center' }); inp.focus(); }
@@ -608,42 +500,27 @@ $('peopleForm').addEventListener('submit', (e) => {
 
 // ---------- Navegación ----------
 function move(dir) {
-  const c = S.cursor;
-  let n;
-  if (!S.editing && S.view === 'week') n = addDays(c, 7 * dir);
-  else { n = new Date(c.getFullYear(), c.getMonth() + dir, 1); }
-  if (!S.editing && S.view === 'week') { if (addDays(mondayOf(n), 6) < MIN || mondayOf(n) > MAX) return; }
-  S.cursor = clampDate(n); render();
+  const c = S.cursor, n = new Date(c.getFullYear(), c.getMonth() + dir, 1);
+  if (n < new Date(2026, 11, 1) || n > MAX) return;
+  S.cursor = n; render();
 }
 $('btnPrev').onclick = () => move(-1);
 $('btnNext').onclick = () => move(1);
 $('btnToday').onclick = () => { S.cursor = clampDate(new Date()); render(); };
 $('views').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  S.view = b.dataset.v; localStorage.setItem('turnos_view', S.view); render();
+  S.view = b.dataset.v; render();
 });
-$('mini').addEventListener('click', (e) => {
-  const mn = e.target.closest('[data-mini]');
-  if (mn) { const c = S.cursor; S.cursor = clampDate(new Date(c.getFullYear(), c.getMonth() + +mn.dataset.mini, 1)); return render(); }
-  const g = e.target.closest('[data-go]');
-  if (g) { S.cursor = fromKey(g.dataset.go); closeMenu(); render(); }
+$('mtabs').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tab]'); if (!b) return;
+  S.cursor = fromKey(b.dataset.tab); render();
 });
 $('people').addEventListener('click', (e) => {
   const p = e.target.closest('.person'); if (!p) return;
-  const c = p.dataset.code;
-  if (S.hidden.has(c)) S.hidden.delete(c); else S.hidden.add(c);
-  syncPeopleFilter();
+  S.hl = S.hl === p.dataset.code ? null : p.dataset.code;
+  closeMenu(); applyHighlight();
 });
-$('people').addEventListener('dblclick', (e) => { // doble clic: ver sólo esa persona
-  const p = e.target.closest('.person'); if (!p) return;
-  S.hidden = new Set(S.data.people.map((x) => x.code).filter((x) => x !== p.dataset.code));
-  syncPeopleFilter();
-});
-$('btnAll').onclick = () => { S.hidden.clear(); syncPeopleFilter(); };
-$('main').addEventListener('click', (e) => {
-  if (S.editing) return;
-  const c = e.target.closest('[data-day]'); if (c) openDay(c.dataset.day);
-});
+$('btnAll').onclick = () => { S.hl = null; applyHighlight(); };
 function closeMenu() { document.body.classList.remove('menu'); $('scrim').hidden = true; }
 $('btnMenu').onclick = () => { const on = document.body.classList.toggle('menu'); $('scrim').hidden = !on; };
 $('scrim').onclick = closeMenu;

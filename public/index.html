@@ -25,9 +25,7 @@
   <h2 id="label" class="label"></h2>
   <div class="spacer"></div>
   <div id="views" class="seg" role="tablist">
-    <button data-v="month">Mes</button>
-    <button data-v="week">Semana</button>
-    <button data-v="agenda">Agenda</button>
+    <button data-v="sheet">Planilla</button>
     <button data-v="stats">Resumen</button>
   </div>
   <div class="actions">
@@ -46,9 +44,8 @@
 
 <div class="layout">
   <aside id="side" class="side">
-    <div id="mini" class="mini"></div>
     <div class="side-sec">
-      <div class="side-h">Personal <button id="btnAll" class="link">ver todos</button></div>
+      <div class="side-h">Resaltar turnos de <button id="btnAll" class="link">quitar</button></div>
       <div id="people"></div>
       <button id="btnPeople" class="btn small" hidden>Editar personal</button>
     </div>
@@ -56,20 +53,17 @@
       <div class="side-h">Días trabajados · <span id="sideMonth"></span></div>
       <div id="sideStats"></div>
     </div>
-    <div class="side-sec">
-      <div class="side-h">Turnos</div>
-      <div id="shiftLegend" class="shift-legend"></div>
-    </div>
     <div class="side-sec side-foot">
       <div id="status" class="status">Cargando…</div>
       <button id="btnLogout" class="link" hidden>Cerrar sesión</button>
     </div>
   </aside>
   <div id="scrim" class="scrim" hidden></div>
-  <main id="main"></main>
+  <div class="col">
+    <nav id="mtabs" class="mtabs" aria-label="Meses"></nav>
+    <main id="main"></main>
+  </div>
 </div>
-
-<dialog id="dayDlg" class="day-dlg"></dialog>
 
 <dialog id="loginDlg">
   <form id="loginForm">

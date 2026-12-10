@@ -1,10 +1,10 @@
 # Turnos ESA 2027
 
-Calendario de turnos estilo Google Calendar.
+Planilla de turnos por mes, igual al Excel.
 
-- **Ver** (sin cuenta): vistas Mes, Semana, Agenda y Resumen. Filtro por persona en el panel izquierdo
-  (clic para mostrar/ocultar, doble clic para ver sólo a esa persona).
-- **Editar** (con usuario y clave): abre la planilla tipo Excel con los mismos bloques del archivo
+- **Ver** (sin cuenta): la planilla de cada mes (pestañas Dic 2026 … Dic 2027 o flechas) y la vista Resumen.
+  En el panel izquierdo se toca una persona para resaltar sus turnos.
+- **Editar** (con usuario y clave): la misma planilla se vuelve editable, con los mismos bloques del archivo
   original (Mañana / Intermedio / Tarde / Noche / GC / Licencias / Obs.). Los fines de semana tienen
   las celdas combinadas igual que en el Excel. Se guarda con el botón 💾 o `Ctrl+S`, y quienes estén mirando
   ven el cambio solos (se refresca cada minuto).
