@@ -16,8 +16,8 @@ Incluye diciembre 2026 y del 1 al 3 de enero 2027 tal como estaban en `Turnos_ES
 ## Publicar en Vercel
 
 1. En Vercel: **Add New → Project** e importar este repositorio (`turnosdedicado`). Framework: *Other*. Deploy.
-2. En el proyecto: **Storage → Create Database → Upstash (Redis)** (plan gratis) y conectarla al proyecto.
-   Eso agrega solo las variables `KV_REST_API_URL` y `KV_REST_API_TOKEN`.
+2. En el proyecto: **Storage → Create Database → Upstash (Redis)** o **Redis** (plan gratis) y conectarla al proyecto.
+   Sirve cualquiera de las dos: la app usa `KV_REST_API_URL` + `KV_REST_API_TOKEN` (Upstash) o `REDIS_URL` (Redis).
 3. **Deployments → Redeploy** para que tome las variables.
 
 Sin la base conectada la página se ve, pero no se puede guardar (avisa en el panel izquierdo).

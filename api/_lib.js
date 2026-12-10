@@ -10,26 +10,42 @@ const DEFAULT_HASH = '99f93c8d2896c256fcd40dc962a64ad6fbe4be060cf87ccb337d51f0c6
 
 const DATA_KEY = 'turnos:data';
 
-// ---- Almacenamiento (Upstash Redis / Vercel KV vía REST) ----
+// ---- Almacenamiento ----
+// Acepta Upstash / Vercel KV por REST (KV_REST_API_URL + KV_REST_API_TOKEN)
+// o cualquier Redis por conexión directa (REDIS_URL, p. ej. "Redis" del Marketplace de Vercel).
 const REDIS_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const REDIS_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+const TCP_URL = [process.env.REDIS_URL, process.env.KV_URL].find((u) => /^rediss?:\/\//.test(u || ''));
 const LOCAL_FILE = process.env.LOCAL_STORE_FILE; // sólo para pruebas locales
 
-export const storeConfigured = () => Boolean((REDIS_URL && REDIS_TOKEN) || LOCAL_FILE);
+const useRest = Boolean(REDIS_URL && REDIS_TOKEN);
+const useRedis = useRest || Boolean(TCP_URL);
+export const storeConfigured = () => useRedis || Boolean(LOCAL_FILE);
+
+let tcpClient;
+async function tcp() {
+  if (tcpClient?.isOpen) return tcpClient;
+  const { createClient } = await import('redis');
+  tcpClient = createClient({ url: TCP_URL, socket: { connectTimeout: 8000 } });
+  tcpClient.on('error', () => {});
+  await tcpClient.connect();
+  return tcpClient;
+}
 
 async function redis(...cmd) {
+  if (!useRest) return (await tcp()).sendCommand(cmd.map(String));
   const r = await fetch(REDIS_URL, {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + REDIS_TOKEN, 'Content-Type': 'application/json' },
     body: JSON.stringify(cmd),
   });
-  const j = await r.json();
+  const j = await r.json().catch(() => ({ error: 'respuesta inválida de la base (' + r.status + ')' }));
   if (j.error) throw new Error(j.error);
   return j.result;
 }
 
 export async function loadData() {
-  if (REDIS_URL && REDIS_TOKEN) {
+  if (useRedis) {
     const raw = await redis('GET', DATA_KEY);
     return raw ? JSON.parse(raw) : structuredClone(seed);
   }
@@ -42,7 +58,7 @@ export async function loadData() {
 
 export async function saveData(data) {
   const raw = JSON.stringify(data);
-  if (REDIS_URL && REDIS_TOKEN) {
+  if (useRedis) {
     await redis('SET', DATA_KEY, raw);
     // copia de respaldo por día (se conservan 60 días)
     const day = new Date().toISOString().slice(0, 10);
@@ -55,7 +71,7 @@ export async function saveData(data) {
 
 // Límite simple de intentos de login por IP
 export async function tooManyAttempts(ip, failed) {
-  if (!(REDIS_URL && REDIS_TOKEN)) return false;
+  if (!useRedis) return false;
   const key = 'turnos:login:' + ip;
   if (failed) {
     const n = await redis('INCR', key);
@@ -68,7 +84,7 @@ export async function tooManyAttempts(ip, failed) {
 
 // ---- Autenticación ----
 function secret() {
-  return process.env.SESSION_SECRET || REDIS_TOKEN || (LOCAL_FILE ? 'local-dev-secret' : null);
+  return process.env.SESSION_SECRET || REDIS_TOKEN || TCP_URL || (LOCAL_FILE ? 'local-dev-secret' : null);
 }
 
 export function checkCredentials(user, pass) {
